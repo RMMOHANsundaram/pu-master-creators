@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Studio Portal | PU Master Creators</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .studio-wrap { max-width: 960px; margin: 40px auto 80px; padding: 0 6%; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 24px; margin-bottom: 22px; }
+    .card h2, .card h3 { font-family: Georgia, serif; font-weight: 400; margin: 6px 0 12px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    .field label { font-size: 12px; font-weight: 600; color: var(--muted); }
+    .field input, .field textarea, .field select {
+      padding: 10px 12px; border: 1px solid #d9d0c5; border-radius: 4px; font-size: 13px; font-family: inherit;
+    }
+    .row-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+    .btn { border: 0; padding: 10px 16px; border-radius: 4px; font-size: 12px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+    .btn-primary { background: var(--ink); color: #fff; }
+    .btn-accent { background: var(--accent); color: #fff; }
+    .btn-secondary { background: #eee8df; color: var(--ink); }
+    .btn-danger { background: #fbe9e7; color: #b42318; }
+    .badge-ok { background: #ecfdf3; color: #067647; padding: 5px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+    .badge-warn { background: #fef3f2; color: #b42318; padding: 5px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+    .event-item { border: 1px solid var(--line); border-radius: 6px; padding: 16px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+    .event-meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .qr-preview { margin-top: 12px; padding: 14px; background: #faf8f4; border: 1px dashed #d6cbbe; border-radius: 6px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+    .qr-preview img { width: 150px; height: 150px; background: #fff; padding: 6px; border: 1px solid var(--line); border-radius: 4px; }
+    .msg { font-size: 13px; margin-top: 10px; min-height: 18px; }
+    .msg.ok { color: #067647; }
+    .msg.err { color: #b42318; }
+    .studio-top-right { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+    @media (max-width: 700px) { .grid-2 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="index.html">
+      <span class="mark">PU</span>
+      <span>PU MASTER CREATORS<small>PHOTOGRAPHER STUDIO PORTAL</small></span>
+    </a>
+    <div id="userBar" class="studio-top-right hidden">
+      <span id="userLabel"></span>
+      <button id="logoutBtn" class="btn btn-secondary" type="button">Log out</button>
+    </div>
+  </header>
+
+  <main class="studio-wrap">
+    <!-- Auth Section -->
+    <section id="authSection" class="card" style="max-width:460px;margin:40px auto;">
+      <p class="eyebrow">PHOTOGRAPHER ACCESS</p>
+      <h2>Studio Portal</h2>
+      <div class="scan-tabs" style="margin-top:12px;">
+        <button id="tabLogin" class="tab active" type="button">Sign In</button>
+        <button id="tabRegister" class="tab" type="button">Create Account</button>
+      </div>
+
+      <form id="loginForm">
+        <div class="field"><label>Username</label><input id="loginUser" required autocomplete="username"></div>
+        <div class="field"><label>Password</label><input id="loginPass" type="password" required autocomplete="current-password"></div>
+        <button class="btn btn-primary" type="submit" style="width:100%;">Sign In</button>
+      </form>
+
+      <form id="registerForm" class="hidden">
+        <div class="field"><label>Username</label><input id="regUser" required></div>
+        <div class="field"><label>Email</label><input id="regEmail" type="email" required></div>
+        <div class="field"><label>Password (min 8 chars)</label><input id="regPass" type="password" minlength="8" required></div>
+        <button class="btn btn-accent" type="submit" style="width:100%;">Create Photographer Account</button>
+      </form>
+
+      <p id="authMsg" class="msg"></p>
+    </section>
+
+    <!-- Dashboard Section -->
+    <section id="dashSection" class="hidden">
+      <!-- 1. Google Drive Credentials & OAuth -->
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+          <div>
+            <p class="eyebrow">STEP 1</p>
+            <h3>Google Drive Connection</h3>
+          </div>
+          <span id="driveBadge" class="badge-warn">Not Connected</span>
+        </div>
+        <p style="font-size:13px;color:var(--muted);margin-top:0;">
+          Enter your Google Cloud OAuth Client ID &amp; Secret (optional — leave blank to use the platform default), then connect your Google Drive.
+        </p>
+        <div class="grid-2">
+          <div class="field">
+            <label>Google Client ID (optional)</label>
+            <input id="driveClientId" placeholder="xxxx.apps.googleusercontent.com">
+          </div>
+          <div class="field">
+            <label>Google Client Secret (optional)</label>
+            <input id="driveClientSecret" type="password" placeholder="GOCSPX-...">
+          </div>
+        </div>
+        <div class="row-actions">
+          <button id="saveCredsBtn" class="btn btn-secondary" type="button">Save Credentials</button>
+          <button id="connectDriveBtn" class="btn btn-accent" type="button">Connect Google Drive</button>
+          <button id="checkDriveBtn" class="btn btn-secondary" type="button">↻ Refresh Status</button>
+        </div>
+        <p id="driveMsg" class="msg"></p>
+      </div>
+
+      <!-- 2. Create Event & Link Drive Folder -->
+      <div class="card">
+        <p class="eyebrow">STEP 2</p>
+        <h3>Create Event &amp; Generate Scanner</h3>
+        <form id="createEventForm">
+          <div class="grid-2">
+            <div class="field"><label>Event Name</label><input id="evName" placeholder="e.g. Priya & Rahul Wedding" required></div>
+            <div class="field"><label>Event Date</label><input id="evDate" type="date" required></div>
+          </div>
+          <div class="field">
+            <label>Google Drive Folder Link or Folder ID</label>
+            <input id="evFolder" placeholder="https://drive.google.com/drive/folders/1AbCdEf... or folder ID" required>
+          </div>
+          <div class="field">
+            <label>Description (optional)</label>
+            <input id="evDesc" placeholder="Short message shown to guests">
+          </div>
+          <div class="row-actions">
+            <button class="btn btn-primary" type="submit">Create Event</button>
+            <button id="loadFoldersBtn" class="btn btn-secondary" type="button">Browse My Drive Folders</button>
+          </div>
+        </form>
+        <div id="folderPicker" class="hidden" style="margin-top:12px;">
+          <label style="font-size:12px;color:var(--muted);">Pick a folder from your Drive:</label>
+          <select id="folderSelect" style="margin-left:8px;padding:6px 10px;"></select>
+        </div>
+        <p id="eventMsg" class="msg"></p>
+      </div>
+
+      <!-- 3. Events List & QR Scanners -->
+      <div class="card">
+        <p class="eyebrow">STEP 3</p>
+        <h3>My Events &amp; QR Scanners</h3>
+        <div id="eventsList"><p style="color:var(--muted);font-size:13px;">Loading events…</p></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="studio.js"></script>
+</body>
+</html>

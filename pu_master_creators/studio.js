@@ -1,0 +1,320 @@
+const cfg = window.GALLERY_CONFIG || {};
+const API = (cfg.apiBase || "http://localhost:8000").replace(/\/$/, "");
+const FRONTEND_BASE = window.location.origin;
+
+const authSection = document.getElementById("authSection");
+const dashSection = document.getElementById("dashSection");
+const userBar = document.getElementById("userBar");
+const userLabel = document.getElementById("userLabel");
+
+const tabLogin = document.getElementById("tabLogin");
+const tabRegister = document.getElementById("tabRegister");
+const loginForm = document.getElementById("loginForm");
+const registerForm = document.getElementById("registerForm");
+const authMsg = document.getElementById("authMsg");
+
+const driveBadge = document.getElementById("driveBadge");
+const driveClientId = document.getElementById("driveClientId");
+const driveClientSecret = document.getElementById("driveClientSecret");
+const driveMsg = document.getElementById("driveMsg");
+const eventMsg = document.getElementById("eventMsg");
+const eventsList = document.getElementById("eventsList");
+
+function getToken() {
+  return localStorage.getItem("pu_access_token") || "";
+}
+function setSession(data) {
+  localStorage.setItem("pu_access_token", data.access);
+  if (data.refresh) localStorage.setItem("pu_refresh_token", data.refresh);
+  if (data.user) localStorage.setItem("pu_user", JSON.stringify(data.user));
+}
+function clearSession() {
+  localStorage.removeItem("pu_access_token");
+  localStorage.removeItem("pu_refresh_token");
+  localStorage.removeItem("pu_user");
+}
+
+function showMsg(el, text, ok = true) {
+  el.textContent = text;
+  el.className = "msg " + (ok ? "ok" : "err");
+}
+
+async function apiFetch(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (options.body && !(options.body instanceof FormData)) {
+    headers["Content-Type"] = "application/json";
+  }
+  const res = await fetch(`${API}${path}`, { ...options, headers });
+  if (res.status === 401) {
+    clearSession();
+    showAuth();
+    throw new Error("Session expired. Please sign in again.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const errText = data.error || data.detail || JSON.stringify(data) || `Error ${res.status}`;
+    throw new Error(errText);
+  }
+  return data;
+}
+
+function showAuth() {
+  authSection.classList.remove("hidden");
+  dashSection.classList.add("hidden");
+  userBar.classList.add("hidden");
+}
+
+function showDash() {
+  authSection.classList.add("hidden");
+  dashSection.classList.remove("hidden");
+  userBar.classList.remove("hidden");
+  const user = JSON.parse(localStorage.getItem("pu_user") || "{}");
+  userLabel.textContent = user.username ? `Signed in as ${user.username}` : "";
+  loadDriveStatus();
+  loadEvents();
+}
+
+tabLogin.onclick = () => {
+  tabLogin.classList.add("active");
+  tabRegister.classList.remove("active");
+  loginForm.classList.remove("hidden");
+  registerForm.classList.add("hidden");
+  authMsg.textContent = "";
+};
+
+tabRegister.onclick = () => {
+  tabRegister.classList.add("active");
+  tabLogin.classList.remove("active");
+  registerForm.classList.remove("hidden");
+  loginForm.classList.add("hidden");
+  authMsg.textContent = "";
+};
+
+loginForm.onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const data = await apiFetch("/api/auth/login/", {
+      method: "POST",
+      body: JSON.stringify({
+        username: document.getElementById("loginUser").value.trim(),
+        password: document.getElementById("loginPass").value,
+      }),
+    });
+    setSession(data);
+    showDash();
+  } catch (err) {
+    showMsg(authMsg, err.message, false);
+  }
+};
+
+registerForm.onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const data = await apiFetch("/api/auth/register/", {
+      method: "POST",
+      body: JSON.stringify({
+        username: document.getElementById("regUser").value.trim(),
+        email: document.getElementById("regEmail").value.trim(),
+        password: document.getElementById("regPass").value,
+      }),
+    });
+    setSession(data);
+    showDash();
+  } catch (err) {
+    showMsg(authMsg, err.message, false);
+  }
+};
+
+document.getElementById("logoutBtn").onclick = () => {
+  clearSession();
+  showAuth();
+};
+
+async function loadDriveStatus() {
+  try {
+    const creds = await apiFetch("/api/drive/credentials/");
+    if (creds.client_id) driveClientId.value = creds.client_id;
+    const status = await apiFetch("/api/drive/status/");
+    if (status.connected) {
+      const email = status.user?.emailAddress || creds.connected_email || "Connected";
+      driveBadge.textContent = `Connected: ${email}`;
+      driveBadge.className = "badge-ok";
+    } else {
+      driveBadge.textContent = "Not Connected";
+      driveBadge.className = "badge-warn";
+    }
+  } catch (err) {
+    driveBadge.textContent = "Not Connected";
+    driveBadge.className = "badge-warn";
+  }
+}
+
+document.getElementById("saveCredsBtn").onclick = async () => {
+  try {
+    await apiFetch("/api/drive/credentials/", {
+      method: "POST",
+      body: JSON.stringify({
+        client_id: driveClientId.value.trim(),
+        client_secret: driveClientSecret.value.trim(),
+      }),
+    });
+    showMsg(driveMsg, "Credentials saved securely.", true);
+  } catch (err) {
+    showMsg(driveMsg, err.message, false);
+  }
+};
+
+document.getElementById("connectDriveBtn").onclick = async () => {
+  try {
+    const data = await apiFetch("/api/drive/oauth/start/");
+    window.open(data.auth_url, "_blank", "width=540,height=680");
+    showMsg(driveMsg, "Complete Google sign-in in the popup window, then click Refresh Status.", true);
+  } catch (err) {
+    showMsg(driveMsg, err.message, false);
+  }
+};
+
+window.addEventListener("message", (e) => {
+  if (e.data && e.data.driveConnected) {
+    loadDriveStatus();
+    showMsg(driveMsg, `Google Drive connected (${e.data.email || "ready"})!`, true);
+  }
+});
+
+document.getElementById("checkDriveBtn").onclick = loadDriveStatus;
+
+document.getElementById("loadFoldersBtn").onclick = async () => {
+  try {
+    const data = await apiFetch("/api/drive/folders/");
+    const sel = document.getElementById("folderSelect");
+    sel.innerHTML = '<option value="">-- Choose folder --</option>';
+    (data.folders || []).forEach((f) => {
+      const opt = document.createElement("option");
+      opt.value = f.id;
+      opt.textContent = f.name;
+      sel.append(opt);
+    });
+    sel.onchange = () => {
+      if (sel.value) document.getElementById("evFolder").value = sel.value;
+    };
+    document.getElementById("folderPicker").classList.remove("hidden");
+  } catch (err) {
+    showMsg(eventMsg, err.message, false);
+  }
+};
+
+document.getElementById("createEventForm").onsubmit = async (e) => {
+  e.preventDefault();
+  try {
+    const ev = await apiFetch("/api/events/", {
+      method: "POST",
+      body: JSON.stringify({
+        name: document.getElementById("evName").value.trim(),
+        date: document.getElementById("evDate").value,
+        drive_folder_id: document.getElementById("evFolder").value.trim(),
+        description: document.getElementById("evDesc").value.trim(),
+      }),
+    });
+    document.getElementById("createEventForm").reset();
+    showMsg(eventMsg, `Event "${ev.name}" created! Click "Generate QR Scanner" below.`, true);
+    loadEvents();
+  } catch (err) {
+    showMsg(eventMsg, err.message, false);
+  }
+};
+
+async function loadEvents() {
+  try {
+    const data = await apiFetch("/api/events/");
+    const items = data.results || data || [];
+    if (!items.length) {
+      eventsList.innerHTML = '<p style="color:var(--muted);font-size:13px;">No events yet. Create your first event above.</p>';
+      return;
+    }
+    eventsList.innerHTML = "";
+    items.forEach((ev) => {
+      const card = document.createElement("div");
+      card.className = "event-item";
+      card.innerHTML = `
+        <div style="flex:1;min-width:240px;">
+          <strong>${ev.name}</strong>
+          <div class="event-meta">Date: ${ev.date} &bull; Drive Folder: <code>${ev.drive_folder_id || "none"}</code></div>
+          <div id="qr-${ev.id}"></div>
+        </div>
+        <div class="row-actions">
+          <button class="btn btn-accent" data-qr="${ev.id}" type="button">Generate QR Scanner</button>
+          <button class="btn btn-secondary" data-sync="${ev.id}" type="button">↻ Sync Photos</button>
+          <a class="btn btn-secondary" href="${FRONTEND_BASE}/?event=${ev.id}" target="_blank">Open Gallery</a>
+          <button class="btn btn-danger" data-del="${ev.id}" type="button">Archive</button>
+        </div>
+      `;
+      eventsList.append(card);
+    });
+
+    eventsList.querySelectorAll("[data-qr]").forEach((btn) => {
+      btn.onclick = () => generateQR(btn.dataset.qr);
+    });
+    eventsList.querySelectorAll("[data-sync]").forEach((btn) => {
+      btn.onclick = () => syncEvent(btn.dataset.sync, btn);
+    });
+    eventsList.querySelectorAll("[data-del]").forEach((btn) => {
+      btn.onclick = () => archiveEvent(btn.dataset.del);
+    });
+  } catch (err) {
+    eventsList.innerHTML = `<p class="msg err">${err.message}</p>`;
+  }
+}
+
+async function generateQR(eventId) {
+  const box = document.getElementById(`qr-${eventId}`);
+  box.innerHTML = '<span style="font-size:12px;color:var(--muted);">Generating QR…</span>';
+  try {
+    const data = await apiFetch(`/api/events/${eventId}/qr-code/`, {
+      method: "POST",
+      body: JSON.stringify({ frontend_url: FRONTEND_BASE }),
+    });
+    box.innerHTML = `
+      <div class="qr-preview">
+        <img src="${data.qr_code_image}" alt="Event QR Scanner">
+        <div>
+          <div style="font-size:12px;margin-bottom:8px;">Scan to open only this event's photos:</div>
+          <div style="font-size:11px;word-break:break-all;margin-bottom:10px;"><a href="${data.gallery_url}" target="_blank">${data.gallery_url}</a></div>
+          <a class="btn btn-primary" href="${data.qr_code_image}" download="scanner-${eventId}.png">↓ Download QR Image</a>
+        </div>
+      </div>
+    `;
+  } catch (err) {
+    box.innerHTML = `<p class="msg err">${err.message}</p>`;
+  }
+}
+
+async function syncEvent(eventId, btn) {
+  const old = btn.textContent;
+  btn.textContent = "Syncing…";
+  btn.disabled = true;
+  try {
+    const res = await apiFetch(`/api/events/${eventId}/sync/`, { method: "POST" });
+    alert(res.message || "Synced!");
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    btn.textContent = old;
+    btn.disabled = false;
+  }
+}
+
+async function archiveEvent(eventId) {
+  if (!confirm("Archive this event? Guests will no longer see it.")) return;
+  try {
+    await apiFetch(`/api/events/${eventId}/`, { method: "DELETE" });
+    loadEvents();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+
+document.getElementById("evDate").valueAsDate = new Date();
+if (getToken()) showDash();
+else showAuth();

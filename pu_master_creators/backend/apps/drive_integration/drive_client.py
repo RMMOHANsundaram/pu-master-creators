@@ -1,0 +1,181 @@
+import io
+import json
+import logging
+from pathlib import Path
+import requests as http_requests
+from django.conf import settings
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import Flow
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
+from googleapiclient.http import MediaIoBaseDownload
+
+logger = logging.getLogger(__name__)
+SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
+
+
+def _resolve_client_creds(user=None):
+    """Return (client_id, client_secret) for user if configured, else global .env."""
+    if user is not None:
+        from .models import PhotographerDriveConfig
+        cfg = PhotographerDriveConfig.objects.filter(user=user).first()
+        if cfg and cfg.client_id and cfg.encrypted_client_secret:
+            return cfg.client_id, cfg.get_client_secret()
+    return settings.GOOGLE_CLIENT_ID, settings.GOOGLE_CLIENT_SECRET
+
+
+def get_credentials(user=None):
+    client_id, client_secret = _resolve_client_creds(user)
+
+    # 1. Try per-user encrypted token in database first
+    if user is not None:
+        from .models import PhotographerDriveConfig
+        cfg = PhotographerDriveConfig.objects.filter(user=user).first()
+        if cfg and cfg.encrypted_token_json:
+            token_data = json.loads(cfg.get_token_json())
+            creds = Credentials(
+                token=token_data.get("token"),
+                refresh_token=token_data.get("refresh_token"),
+                token_uri=token_data.get("token_uri", "https://oauth2.googleapis.com/token"),
+                client_id=client_id,
+                client_secret=client_secret,
+                scopes=SCOPES,
+            )
+            if creds.expired and creds.refresh_token:
+                creds.refresh(Request())
+                save_credentials(creds, user=user)
+            return creds
+
+    # 2. Fallback to global .google_token.json (for legacy/admin events)
+    token_file = Path(settings.GOOGLE_TOKEN_FILE)
+    if not token_file.exists():
+        raise FileNotFoundError("Google Drive not connected yet.")
+    with open(token_file, "r") as fh:
+        token_data = json.load(fh)
+    creds = Credentials(
+        token=token_data.get("token"),
+        refresh_token=token_data.get("refresh_token"),
+        token_uri=token_data.get("token_uri", "https://oauth2.googleapis.com/token"),
+        client_id=settings.GOOGLE_CLIENT_ID,
+        client_secret=settings.GOOGLE_CLIENT_SECRET,
+        scopes=SCOPES,
+    )
+    if creds.expired and creds.refresh_token:
+        creds.refresh(Request())
+        save_credentials(creds, user=None)
+    return creds
+
+
+def save_credentials(creds, user=None, connected_email=""):
+    data = {
+        "token": creds.token,
+        "refresh_token": creds.refresh_token,
+        "token_uri": creds.token_uri,
+        "scopes": list(creds.scopes) if creds.scopes else SCOPES,
+    }
+    if user is not None:
+        from .models import PhotographerDriveConfig
+        cfg, _ = PhotographerDriveConfig.objects.get_or_create(user=user)
+        cfg.set_token_json(json.dumps(data))
+        if connected_email:
+            cfg.connected_email = connected_email
+        cfg.save()
+        return
+
+    token_file = Path(settings.GOOGLE_TOKEN_FILE)
+    with open(token_file, "w") as fh:
+        json.dump(data, fh, indent=2)
+
+
+def get_oauth_flow(user=None):
+    client_id, client_secret = _resolve_client_creds(user)
+    if not client_id or not client_secret:
+        raise ValueError("Google Client ID and Client Secret are required.")
+    client_config = {
+        "web": {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+            "token_uri": "https://oauth2.googleapis.com/token",
+            "redirect_uris": [settings.GOOGLE_REDIRECT_URI],
+        }
+    }
+    return Flow.from_client_config(client_config, scopes=SCOPES, redirect_uri=settings.GOOGLE_REDIRECT_URI)
+
+
+class DriveClient:
+    def __init__(self, user=None):
+        self.user = user
+        self.creds = get_credentials(user=user)
+        self.service = build("drive", "v3", credentials=self.creds)
+
+    def _get_root_folder_id(self):
+        folder_name = settings.GOOGLE_DRIVE_ROOT_FOLDER
+        query = f"name='{folder_name}' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+        result = self.service.files().list(q=query, fields="files(id, name)", pageSize=1).execute()
+        files = result.get("files", [])
+        if not files:
+            raise ValueError(f"No folder named '{folder_name}' found in Google Drive.")
+        return files[0]["id"]
+
+    def list_event_folders(self):
+        root_id = self._get_root_folder_id()
+        query = f"'{root_id}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false"
+        result = self.service.files().list(
+            q=query, fields="files(id, name, createdTime, modifiedTime)", orderBy="createdTime desc", pageSize=100
+        ).execute()
+        return result.get("files", [])
+
+    def list_photos_in_folder(self, folder_id, page_token=None, page_size=100):
+        mime_types = ["image/jpeg", "image/png", "image/webp", "image/tiff", "image/heic", "image/heif"]
+        mime_filter = " or ".join(f"mimeType='{m}'" for m in mime_types)
+        query = f"'{folder_id}' in parents and ({mime_filter}) and trashed=false"
+        fields = "nextPageToken, files(id, name, mimeType, size, thumbnailLink, imageMediaMetadata(width, height), createdTime)"
+        kwargs = {"q": query, "fields": fields, "pageSize": page_size, "orderBy": "createdTime"}
+        if page_token:
+            kwargs["pageToken"] = page_token
+        return self.service.files().list(**kwargs).execute().get("files", [])
+
+    def get_file_info(self, file_id):
+        return self.service.files().get(
+            fileId=file_id, fields="id, name, mimeType, size, thumbnailLink, imageMediaMetadata"
+        ).execute()
+
+    def get_thumbnail(self, file_id, size=400):
+        file_info = self.service.files().get(fileId=file_id, fields="thumbnailLink").execute()
+        thumbnail_link = file_info.get("thumbnailLink", "")
+        if not thumbnail_link:
+            return b"", "image/jpeg"
+        if "=s" in thumbnail_link:
+            thumbnail_link = thumbnail_link.rsplit("=s", 1)[0] + f"=s{size}"
+        auth_headers = {}
+        self.creds.apply(auth_headers)
+        resp = http_requests.get(thumbnail_link, headers=auth_headers, timeout=15)
+        resp.raise_for_status()
+        return resp.content, resp.headers.get("Content-Type", "image/jpeg")
+
+    def download_file(self, file_id):
+        file_info = self.get_file_info(file_id)
+        mime_type = file_info.get("mimeType", "image/jpeg")
+        request = self.service.files().get_media(fileId=file_id)
+        buffer = io.BytesIO()
+        downloader = MediaIoBaseDownload(buffer, request, chunksize=4 * 1024 * 1024)
+        done = False
+        while not done:
+            _, done = downloader.next_chunk()
+        buffer.seek(0)
+        def stream():
+            while True:
+                chunk = buffer.read(8192)
+                if not chunk:
+                    break
+                yield chunk
+        return stream(), mime_type
+
+    def check_connection(self):
+        try:
+            about = self.service.about().get(fields="user, storageQuota").execute()
+            return {"connected": True, "user": about.get("user", {}), "storage": about.get("storageQuota", {})}
+        except HttpError as e:
+            return {"connected": False, "error": str(e)}

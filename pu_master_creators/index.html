@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PU Master Creators | Event Gallery</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#">
+      <span class="mark">PU</span>
+      <span>PU MASTER CREATORS<small>CAPTURING YOUR MOMENTS</small></span>
+    </a>
+    <a class="contact" href="mailto:hello@pumastercreators.com">Contact</a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">YOUR MEMORIES, BEAUTIFULLY PRESERVED</p>
+      <h1>Every moment<br><em>has a story.</em></h1>
+      <p class="intro">Explore your event photos, find yourself instantly with a quick face scan, and download your favourite memories in full quality.</p>
+      <div class="hero-bar">
+        <div class="event">
+          <span class="dot"></span>
+          <span id="eventName">A Beautiful Celebration</span>
+          <span class="pill">PHOTO GALLERY</span>
+        </div>
+        <button id="openFaceScanBtn" class="scan-hero-btn" type="button">
+          <span class="scan-icon" aria-hidden="true">◎</span> Find My Photos (Face Scan)
+        </button>
+      </div>
+    </section>
+
+    <section class="gallery-head">
+      <div>
+        <p class="eyebrow">THE COLLECTION</p>
+        <h2 id="galleryTitle">Event gallery</h2>
+        <p id="photoCount">Loading photos…</p>
+      </div>
+
+      <div class="toolbar">
+        <div class="search-wrap">
+          <input id="searchInput" type="search" placeholder="Search by photo name…" aria-label="Search photos by name">
+        </div>
+        <div class="actions">
+          <button id="clearFaceFilterBtn" class="accent-outline hidden" type="button">Show all photos</button>
+          <button id="refreshBtn" class="secondary" type="button" title="Check Google Drive for new photos">↻ Refresh</button>
+          <button id="selectBtn" class="secondary" type="button">Select all</button>
+          <button id="downloadBtn" class="primary" type="button" disabled>
+            Download selected <span id="selectedCount">0</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section id="gallery" class="gallery" aria-live="polite"></section>
+    <p class="footer-note">Made with care by <strong>PU Master Creators</strong></p>
+  </main>
+
+  <!-- Lightbox Modal -->
+  <div id="lightbox" class="lightbox" aria-hidden="true" role="dialog" aria-label="Photo preview">
+    <button id="close" class="close" aria-label="Close">×</button>
+    <button id="prev" class="nav prev" aria-label="Previous">‹</button>
+    <div class="lightbox-stage">
+      <img id="large" alt="Selected event photo">
+      <div class="lightbox-bar">
+        <span id="lightboxCaption"></span>
+        <a id="lightboxDownload" class="lightbox-dl" href="#" download>↓ Download Full Quality</a>
+      </div>
+    </div>
+    <button id="next" class="nav next" aria-label="Next">›</button>
+  </div>
+
+  <!-- Face Scan Modal -->
+  <div id="faceModal" class="modal" aria-hidden="true" role="dialog" aria-label="Find my photos by face scan">
+    <div class="modal-card">
+      <button id="closeFaceModal" class="modal-close" aria-label="Close">×</button>
+      <p class="eyebrow">AI PHOTO FINDER</p>
+      <h3>Find your photos</h3>
+      <p class="modal-sub">Scan your face with your camera or upload a clear selfie. Your selfie is only used for this search and is never saved.</p>
+
+      <label class="consent-box">
+        <input id="faceConsent" type="checkbox">
+        <span>I consent to temporary face scanning to match my photos in this gallery.</span>
+      </label>
+
+      <div class="scan-tabs">
+        <button id="tabCamera" class="tab active" type="button">Use Camera</button>
+        <button id="tabUpload" class="tab" type="button">Upload Selfie</button>
+      </div>
+
+      <!-- Camera Panel -->
+      <div id="cameraPanel" class="scan-panel">
+        <div class="camera-box">
+          <video id="faceVideo" autoplay playsinline muted></video>
+          <div class="face-guide" aria-hidden="true"></div>
+          <div id="cameraPlaceholder" class="camera-placeholder">
+            Click <strong>Start Camera</strong> to scan your face
+          </div>
+        </div>
+        <canvas id="faceCanvas" class="hidden"></canvas>
+        <div class="scan-actions">
+          <button id="startCameraBtn" class="secondary" type="button">Start Camera</button>
+          <button id="captureSearchBtn" class="primary" type="button" disabled>Scan &amp; Find Photos</button>
+        </div>
+      </div>
+
+      <!-- Upload Panel -->
+      <div id="uploadPanel" class="scan-panel hidden">
+        <label class="upload-drop" for="selfieFileInput">
+          <input id="selfieFileInput" type="file" accept="image/jpeg,image/png,image/webp">
+          <span id="selfieFileLabel">Click to choose a clear selfie (JPG, PNG, WebP)</span>
+        </label>
+        <div class="scan-actions">
+          <button id="uploadSearchBtn" class="primary" type="button" disabled>Search with Selfie</button>
+        </div>
+      </div>
+
+      <p id="faceStatus" class="face-status" aria-live="polite"></p>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
