@@ -155,23 +155,24 @@ class DriveClient:
         resp.raise_for_status()
         return resp.content, resp.headers.get("Content-Type", "image/jpeg")
 
-    def download_file(self, file_id):
-        file_info = self.get_file_info(file_id)
-        mime_type = file_info.get("mimeType", "image/jpeg")
-        request = self.service.files().get_media(fileId=file_id)
-        buffer = io.BytesIO()
-        downloader = MediaIoBaseDownload(buffer, request, chunksize=4 * 1024 * 1024)
-        done = False
-        while not done:
-            _, done = downloader.next_chunk()
-        buffer.seek(0)
+    def download_file(self, file_id, mime_type="image/jpeg"):
+        """Stream directly from Google Drive to the client with zero full-file buffering."""
+        url = f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media"
+        auth_headers = {}
+        self.creds.apply(auth_headers)
+        resp = http_requests.get(url, headers=auth_headers, stream=True, timeout=30)
+        resp.raise_for_status()
+        content_type = resp.headers.get("Content-Type") or mime_type
+
         def stream():
-            while True:
-                chunk = buffer.read(8192)
-                if not chunk:
-                    break
-                yield chunk
-        return stream(), mime_type
+            try:
+                for chunk in resp.iter_content(chunk_size=65536):
+                    if chunk:
+                        yield chunk
+            finally:
+                resp.close()
+
+        return stream(), content_type
 
     def check_connection(self):
         try:

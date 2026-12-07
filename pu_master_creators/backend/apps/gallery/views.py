@@ -103,9 +103,11 @@ def photo_download(request, photo_id):
     try:
         from apps.drive_integration.drive_client import DriveClient
         client = DriveClient(user=photo.event.owner)
-        file_stream, mime_type = client.download_file(photo_id)
+        file_stream, mime_type = client.download_file(photo_id, mime_type=photo.mime_type)
         response = StreamingHttpResponse(streaming_content=file_stream, content_type=mime_type)
         response["Content-Disposition"] = f'attachment; filename="{photo.name}"'
+        if photo.file_size:
+            response["Content-Length"] = str(photo.file_size)
         return response
     except FileNotFoundError as e:
         return Response({"error": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
