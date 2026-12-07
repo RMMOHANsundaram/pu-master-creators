@@ -269,14 +269,26 @@ async function loadEvents() {
     items.forEach((ev) => {
       const card = document.createElement("div");
       card.className = "event-item";
+      const qrHtml = ev.qr_code_image
+        ? `
+          <div class="qr-preview">
+            <img src="${ev.qr_code_image}" alt="Event QR Scanner">
+            <div>
+              <div style="font-size:12px;margin-bottom:8px;">Scan to open only this event's photos:</div>
+              <div style="font-size:11px;word-break:break-all;margin-bottom:10px;"><a href="${ev.qr_code_url}" target="_blank">${ev.qr_code_url}</a></div>
+              <a class="btn btn-primary" href="${ev.qr_code_image}" download="scanner-${ev.id}.png">↓ Download QR Image</a>
+            </div>
+          </div>
+        `
+        : "";
       card.innerHTML = `
         <div style="flex:1;min-width:240px;">
           <strong>${ev.name}</strong>
           <div class="event-meta">Date: ${ev.date} &bull; Drive Folder: <code>${ev.drive_folder_id || "none"}</code></div>
-          <div id="qr-${ev.id}"></div>
+          <div id="qr-${ev.id}">${qrHtml}</div>
         </div>
         <div class="row-actions">
-          <button class="btn btn-accent" data-qr="${ev.id}" type="button">Generate QR Scanner</button>
+          <button class="btn btn-accent" data-qr="${ev.id}" type="button">${ev.qr_code_image ? "Regenerate QR" : "Generate QR Scanner"}</button>
           <button class="btn btn-secondary" data-sync="${ev.id}" type="button">↻ Sync Photos</button>
           <a class="btn btn-secondary" href="${FRONTEND_BASE}/?event=${ev.id}" target="_blank">Open Gallery</a>
           <button class="btn btn-danger" data-del="${ev.id}" type="button">Archive</button>
