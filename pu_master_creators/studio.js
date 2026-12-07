@@ -46,8 +46,22 @@ async function apiFetch(path, options = {}) {
   if (options.body && !(options.body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
   }
-  const res = await fetch(`${API}${path}`, { ...options, headers });
-  if (res.status === 401) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 65000);
+  let res;
+  try {
+    res = await fetch(`${API}${path}`, { ...options, headers, signal: controller.signal });
+  } catch (err) {
+    clearTimeout(timer);
+    if (err.name === "AbortError") {
+      throw new Error("Server took too long to wake up. Please click again.");
+    }
+    throw new Error("Cannot reach server. Check your internet and try again.");
+  }
+  clearTimeout(timer);
+
+  const isAuthEndpoint = path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register");
+  if (res.status === 401 && !isAuthEndpoint) {
     clearSession();
     showAuth();
     throw new Error("Session expired. Please sign in again.");
@@ -94,6 +108,11 @@ tabRegister.onclick = () => {
 
 loginForm.onsubmit = async (e) => {
   e.preventDefault();
+  const btn = loginForm.querySelector("button[type='submit']");
+  const oldText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Signing in…";
+  showMsg(authMsg, "Signing in… (if the free server was asleep, this may take ~30s)", true);
   try {
     const data = await apiFetch("/api/auth/login/", {
       method: "POST",
@@ -102,15 +121,24 @@ loginForm.onsubmit = async (e) => {
         password: document.getElementById("loginPass").value,
       }),
     });
+    authMsg.textContent = "";
     setSession(data);
     showDash();
   } catch (err) {
     showMsg(authMsg, err.message, false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldText;
   }
 };
 
 registerForm.onsubmit = async (e) => {
   e.preventDefault();
+  const btn = registerForm.querySelector("button[type='submit']");
+  const oldText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = "Creating account…";
+  showMsg(authMsg, "Creating account… (if the free server was asleep, this may take ~30s)", true);
   try {
     const data = await apiFetch("/api/auth/register/", {
       method: "POST",
@@ -120,10 +148,14 @@ registerForm.onsubmit = async (e) => {
         password: document.getElementById("regPass").value,
       }),
     });
+    authMsg.textContent = "";
     setSession(data);
     showDash();
   } catch (err) {
     showMsg(authMsg, err.message, false);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldText;
   }
 };
 
@@ -314,6 +346,9 @@ async function archiveEvent(eventId) {
     alert(err.message);
   }
 }
+
+// Pre-warm Render server immediately when studio.html opens
+fetch(`${API}/`).catch(() => {});
 
 document.getElementById("evDate").valueAsDate = new Date();
 if (getToken()) showDash();
