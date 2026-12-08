@@ -232,7 +232,7 @@ function openLightbox(list, i) {
 function updateLightboxView() {
   const p = lightboxList[current];
   if (!p) return;
-  largeImg.src = p.thumbnail;
+  largeImg.src = p.preview || p.thumbnail;
   lightboxCaption.textContent = `${p.name || "Photo"} (${current + 1} / ${lightboxList.length})`;
   lightboxDownload.href = p.download;
   lightboxDownload.download = p.name || "photo.jpg";
@@ -495,13 +495,43 @@ async function loadGallery(forceRefresh = false) {
   activeApiBase = (cfg.apiBase || "http://localhost:8000").replace(/\/$/, "");
 
   if (activeEventId) {
-    countEl.textContent = "Loading photos from Google Drive…";
-    showSkeletons(6);
+    const cacheKey = `mc_photos_${activeEventId}`;
+    let hasCached = false;
+    if (!forceRefresh) {
+      try {
+        const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+        if (cached && Array.isArray(cached.photos) && cached.photos.length) {
+          hasCached = true;
+          if (cached.eventName) document.getElementById("eventName").textContent = cached.eventName;
+          allPhotos = cached.photos;
+          displayedPhotos = allPhotos;
+          applyFilters();
+        }
+      } catch {}
+    }
+
+    if (!hasCached) {
+      countEl.textContent = "Loading photos from Google Drive…";
+      showSkeletons(6);
+    }
+
+    const slowTimer = setTimeout(() => {
+      if (!hasCached) {
+        countEl.textContent = "Waking up gallery server… (takes ~20s if idle)";
+      }
+    }, 3500);
+
     try {
       fetch(`${activeApiBase}/api/events/${activeEventId}/public/`)
         .then((r) => (r.ok ? r.json() : null))
         .then((ev) => {
-          if (ev && ev.name) document.getElementById("eventName").textContent = ev.name;
+          if (ev && ev.name) {
+            document.getElementById("eventName").textContent = ev.name;
+            try {
+              const c = JSON.parse(localStorage.getItem(cacheKey) || "{}");
+              localStorage.setItem(cacheKey, JSON.stringify({ ...c, eventName: ev.name }));
+            } catch {}
+          }
         })
         .catch(() => {});
 
@@ -516,20 +546,34 @@ async function loadGallery(forceRefresh = false) {
         nextUrl = data.next || null;
       }
 
+      clearTimeout(slowTimer);
       allPhotos = items.map((p) => ({
         id: p.drive_file_id,
         name: p.name,
         thumbnail: p.thumbnail_url,
+        preview: p.preview_url || p.thumbnail_url,
         download: p.download_url,
       }));
+      try {
+        localStorage.setItem(
+          cacheKey,
+          JSON.stringify({
+            eventName: document.getElementById("eventName").textContent,
+            photos: allPhotos,
+          })
+        );
+      } catch {}
       saveFavs(loadFavs());
       isFaceFiltered = false;
       displayedPhotos = allPhotos;
       applyFilters();
       return;
     } catch (err) {
-      countEl.textContent = "Could not load photos";
-      gallery.innerHTML = `<div class="empty"><strong>Could not connect to backend API.</strong><br>${err.message}<br>Make sure Django is running at <code>${activeApiBase}</code>.</div>`;
+      clearTimeout(slowTimer);
+      if (!hasCached) {
+        countEl.textContent = "Could not load photos";
+        gallery.innerHTML = `<div class="empty"><strong>Could not connect to backend API.</strong><br>${err.message}<br>Make sure Django is running at <code>${activeApiBase}</code>.</div>`;
+      }
       return;
     }
   }
