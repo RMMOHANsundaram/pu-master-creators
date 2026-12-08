@@ -204,7 +204,12 @@ function renderGrid(list) {
     const img = document.createElement("img");
     img.src = photo.thumbnail;
     img.alt = photo.name || `Event photo ${i + 1}`;
-    img.loading = "lazy";
+    img.decoding = "async";
+    if (i < 6) {
+      img.fetchPriority = "high";
+    } else {
+      img.loading = "lazy";
+    }
     img.onerror = () => {
       item.style.display = "none";
     };
@@ -303,7 +308,15 @@ function openLightbox(list, i) {
 function updateLightboxView() {
   const p = lightboxList[current];
   if (!p) return;
-  largeImg.src = p.preview || p.thumbnail;
+  const previewSrc = p.preview || p.thumbnail;
+  largeImg.src = previewSrc;
+  if (p.download && p.download !== previewSrc) {
+    const hiRes = new Image();
+    hiRes.onload = () => {
+      if (lightboxList[current] === p) largeImg.src = hiRes.src;
+    };
+    hiRes.src = p.download;
+  }
   lightboxCaption.textContent = `${p.name || "Photo"} (${current + 1} / ${lightboxList.length})`;
   lightboxDownload.href = p.download;
   lightboxDownload.download = p.name || "photo.jpg";
