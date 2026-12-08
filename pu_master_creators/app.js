@@ -19,7 +19,6 @@ const lightboxDownload = document.getElementById("lightboxDownload");
 const faceModal = document.getElementById("faceModal");
 const openFaceScanBtn = document.getElementById("openFaceScanBtn");
 const closeFaceModal = document.getElementById("closeFaceModal");
-const faceConsent = document.getElementById("faceConsent");
 const tabCamera = document.getElementById("tabCamera");
 const tabUpload = document.getElementById("tabUpload");
 const cameraPanel = document.getElementById("cameraPanel");
@@ -27,7 +26,6 @@ const uploadPanel = document.getElementById("uploadPanel");
 const faceVideo = document.getElementById("faceVideo");
 const faceCanvas = document.getElementById("faceCanvas");
 const cameraPlaceholder = document.getElementById("cameraPlaceholder");
-const startCameraBtn = document.getElementById("startCameraBtn");
 const captureSearchBtn = document.getElementById("captureSearchBtn");
 const selfieFileInput = document.getElementById("selfieFileInput");
 const selfieFileLabel = document.getElementById("selfieFileLabel");
@@ -230,9 +228,35 @@ function stopCamera() {
   captureSearchBtn.disabled = true;
 }
 
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    cameraPlaceholder.textContent = "Camera unavailable on this browser.";
+    setFaceStatus("Camera not supported here. Please switch to 'Upload Selfie'.", "error");
+    return;
+  }
+  if (mediaStream) return;
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 540 } },
+    });
+    faceVideo.srcObject = mediaStream;
+    cameraPlaceholder.classList.add("hidden");
+    captureSearchBtn.disabled = false;
+    setFaceStatus("Position your face inside the oval and click 'Scan & Find Photos'.");
+  } catch (err) {
+    cameraPlaceholder.textContent = "Camera permission blocked.";
+    setFaceStatus("Camera access denied. Allow camera permission or use 'Upload Selfie'.", "error");
+  }
+}
+
 openFaceScanBtn.onclick = () => {
   setFaceStatus("");
+  tabCamera.classList.add("active");
+  tabUpload.classList.remove("active");
+  cameraPanel.classList.remove("hidden");
+  uploadPanel.classList.add("hidden");
   faceModal.classList.add("open");
+  startCamera();
 };
 
 closeFaceModal.onclick = () => {
@@ -253,6 +277,7 @@ tabCamera.onclick = () => {
   cameraPanel.classList.remove("hidden");
   uploadPanel.classList.add("hidden");
   setFaceStatus("");
+  startCamera();
 };
 
 tabUpload.onclick = () => {
@@ -264,42 +289,15 @@ tabUpload.onclick = () => {
   setFaceStatus("");
 };
 
-startCameraBtn.onclick = async () => {
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    setFaceStatus("Camera not supported here. Please use 'Upload Selfie' instead.", "error");
-    return;
-  }
-  try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 540 } },
-    });
-    faceVideo.srcObject = mediaStream;
-    cameraPlaceholder.classList.add("hidden");
-    captureSearchBtn.disabled = !faceConsent.checked;
-    setFaceStatus("Position your face inside the oval and click 'Scan & Find Photos'.");
-  } catch (err) {
-    setFaceStatus("Camera access denied. Allow camera permission or use 'Upload Selfie'.", "error");
-  }
-};
-
-faceConsent.onchange = () => {
-  captureSearchBtn.disabled = !(faceConsent.checked && mediaStream);
-  uploadSearchBtn.disabled = !(faceConsent.checked && selfieFileInput.files.length);
-};
-
 selfieFileInput.onchange = () => {
   const file = selfieFileInput.files[0];
   selfieFileLabel.textContent = file ? `Selected: ${file.name}` : "Click to choose a clear selfie (JPG, PNG, WebP)";
-  uploadSearchBtn.disabled = !(faceConsent.checked && file);
+  uploadSearchBtn.disabled = !file;
 };
 
 async function runFaceSearch(blobOrFile) {
   if (!activeEventId) {
     setFaceStatus("No event is configured in config.js.", "error");
-    return;
-  }
-  if (!faceConsent.checked) {
-    setFaceStatus("Please tick the consent checkbox first.", "error");
     return;
   }
 
@@ -341,8 +339,8 @@ async function runFaceSearch(blobOrFile) {
   } catch (err) {
     setFaceStatus(err.message, "error");
   } finally {
-    captureSearchBtn.disabled = !(faceConsent.checked && mediaStream);
-    uploadSearchBtn.disabled = !(faceConsent.checked && selfieFileInput.files.length);
+    captureSearchBtn.disabled = !mediaStream;
+    uploadSearchBtn.disabled = !selfieFileInput.files.length;
   }
 }
 

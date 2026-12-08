@@ -124,16 +124,9 @@ def face_search(request, event_id):
     """
     POST /api/events/<event_id>/face-search/
 
-    Accepts a selfie image (field: 'selfie') and 'consent=true'.
+    Accepts a selfie image (field: 'selfie').
     Processes the selfie in memory (never stored) and returns matching event photos.
     """
-    consent = str(request.data.get("consent", "")).lower() in ("true", "1", "yes", "on")
-    if not consent:
-        return Response(
-            {"error": "Please confirm consent before scanning your face."},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
-
     selfie = request.FILES.get("selfie")
     if not selfie:
         return Response(

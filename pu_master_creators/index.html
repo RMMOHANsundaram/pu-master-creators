@@ -79,12 +79,7 @@
       <button id="closeFaceModal" class="modal-close" aria-label="Close">×</button>
       <p class="eyebrow">AI PHOTO FINDER</p>
       <h3>Find your photos</h3>
-      <p class="modal-sub">Scan your face with your camera or upload a clear selfie. Your selfie is only used for this search and is never saved.</p>
-
-      <label class="consent-box">
-        <input id="faceConsent" type="checkbox">
-        <span>I consent to temporary face scanning to match my photos in this gallery.</span>
-      </label>
+      <p class="modal-sub">Scan your face with your camera or upload a clear selfie. Your selfie is never saved.</p>
 
       <div class="scan-tabs">
         <button id="tabCamera" class="tab active" type="button">Use Camera</button>
@@ -97,12 +92,11 @@
           <video id="faceVideo" autoplay playsinline muted></video>
           <div class="face-guide" aria-hidden="true"></div>
           <div id="cameraPlaceholder" class="camera-placeholder">
-            Click <strong>Start Camera</strong> to scan your face
+            Starting camera…
           </div>
         </div>
         <canvas id="faceCanvas" class="hidden"></canvas>
         <div class="scan-actions">
-          <button id="startCameraBtn" class="secondary" type="button">Start Camera</button>
           <button id="captureSearchBtn" class="primary" type="button" disabled>Scan &amp; Find Photos</button>
         </div>
       </div>
