@@ -276,7 +276,11 @@ async function loadEvents() {
             <div>
               <div style="font-size:12px;margin-bottom:8px;">Scan to open only this event's photos:</div>
               <div style="font-size:11px;word-break:break-all;margin-bottom:10px;"><a href="${ev.qr_code_url}" target="_blank">${ev.qr_code_url}</a></div>
-              <a class="btn btn-primary" href="${ev.qr_code_image}" download="scanner-${ev.id}.png">↓ Download QR Image</a>
+              <div class="row-actions">
+                <a class="btn btn-primary" href="${ev.qr_code_image}" download="scanner-${ev.id}.png">↓ Download QR</a>
+                <button class="btn btn-secondary" data-print-qr="${ev.id}" data-ev-name="${ev.name.replace(/"/g, "&quot;")}" data-ev-date="${ev.date}" data-qr-img="${ev.qr_code_image}" type="button">🖨 Print QR Card</button>
+                <button class="btn btn-secondary" data-copy-url="${ev.qr_code_url}" type="button">Copy Link</button>
+              </div>
             </div>
           </div>
         `
@@ -310,6 +314,7 @@ async function loadEvents() {
     eventsList.querySelectorAll("[data-del]").forEach((btn) => {
       btn.onclick = () => archiveEvent(btn.dataset.del);
     });
+    wireQrHelpers(eventsList);
   } catch (err) {
     eventsList.innerHTML = `<p class="msg err">${err.message}</p>`;
   }
@@ -329,13 +334,57 @@ async function generateQR(eventId) {
         <div>
           <div style="font-size:12px;margin-bottom:8px;">Scan to open only this event's photos:</div>
           <div style="font-size:11px;word-break:break-all;margin-bottom:10px;"><a href="${data.gallery_url}" target="_blank">${data.gallery_url}</a></div>
-          <a class="btn btn-primary" href="${data.qr_code_image}" download="scanner-${eventId}.png">↓ Download QR Image</a>
+          <div class="row-actions">
+            <a class="btn btn-primary" href="${data.qr_code_image}" download="scanner-${eventId}.png">↓ Download QR</a>
+            <button class="btn btn-secondary" data-print-qr="${eventId}" data-ev-name="${(data.event_name || "Event Gallery").replace(/"/g, "&quot;")}" data-ev-date="" data-qr-img="${data.qr_code_image}" type="button">🖨 Print QR Card</button>
+            <button class="btn btn-secondary" data-copy-url="${data.gallery_url}" type="button">Copy Link</button>
+          </div>
         </div>
       </div>
     `;
+    wireQrHelpers(box);
   } catch (err) {
     box.innerHTML = `<p class="msg err">${err.message}</p>`;
   }
+}
+
+function wireQrHelpers(root) {
+  root.querySelectorAll("[data-copy-url]").forEach((btn) => {
+    btn.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(btn.dataset.copyUrl);
+        const old = btn.textContent;
+        btn.textContent = "✓ Copied!";
+        setTimeout(() => (btn.textContent = old), 1800);
+      } catch {
+        prompt("Copy gallery link:", btn.dataset.copyUrl);
+      }
+    };
+  });
+  root.querySelectorAll("[data-print-qr]").forEach((btn) => {
+    btn.onclick = () => {
+      const win = window.open("", "_blank", "width=520,height=680");
+      if (!win) return;
+      win.document.write(`<!doctype html><html><head><title>${btn.dataset.evName} - QR Card</title>
+        <style>body{font-family:Georgia,serif;text-align:center;padding:40px;background:#faf8f4;color:#25221f;}
+        .card{border:2px solid #a77b52;padding:36px;border-radius:12px;background:#fff;max-width:380px;margin:auto;}
+        .brand{font-family:Arial,sans-serif;font-size:11px;letter-spacing:2.5px;color:#a77b52;font-weight:700;}
+        h1{font-size:28px;margin:12px 0 6px;font-weight:400;}
+        .date{font-family:Arial,sans-serif;font-size:13px;color:#827b73;margin-bottom:20px;}
+        img{width:230px;height:230px;margin:10px 0;}
+        p{font-family:Arial,sans-serif;font-size:13px;color:#555;line-height:1.5;}
+        @media print{body{background:#fff;padding:0;}.no-print{display:none;}}</style></head>
+        <body><div class="card">
+          <div class="brand">MASTERS CREATORS</div>
+          <h1>${btn.dataset.evName}</h1>
+          <div class="date">${btn.dataset.evDate || "Event Photo Gallery"}</div>
+          <img src="${btn.dataset.qrImg}" alt="Event QR Code">
+          <p>Scan this QR code with your phone camera to view photos, find yourself with <strong>Face Scan</strong>, and download memories.</p>
+          <button class="no-print" onclick="window.print()" style="margin-top:14px;padding:10px 20px;background:#25221f;color:#fff;border:0;border-radius:4px;cursor:pointer;">Print / Save PDF</button>
+        </div></body></html>`);
+      win.document.close();
+    };
+  });
 }
 
 async function syncEvent(eventId, btn) {

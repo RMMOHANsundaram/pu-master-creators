@@ -560,3 +560,91 @@ body {
   .gallery { grid-template-columns: 1fr 1fr; gap: 8px; }
   .photo { aspect-ratio: 1; }
 }
+
+/* Favorite Heart Button on Photo Cards */
+.fav-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, 0.88);
+  color: #827b73;
+  font-size: 16px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 2;
+  transition: transform 0.15s, color 0.15s, background 0.15s;
+}
+.fav-btn:hover { transform: scale(1.1); background: #fff; }
+.fav-btn.active { color: #d92d20; background: #fff; }
+.photo .match-badge { top: auto; bottom: 48px; right: 10px; }
+
+.fav-filter-active {
+  background: #fdeceb !important;
+  color: #b42318 !important;
+  border: 1px solid #fecdca !important;
+}
+
+/* Floating Bottom Selection Bar */
+.floating-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  background: var(--ink);
+  color: #fff;
+  padding: 12px 18px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+  z-index: 8;
+  font-size: 13px;
+  max-width: 92vw;
+}
+.floating-actions { display: flex; gap: 8px; }
+.floating-bar button {
+  border: 0;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.floating-bar .primary { background: var(--accent); color: #fff; }
+.floating-bar .secondary { background: rgba(255, 255, 255, 0.16); color: #fff; }
+
+/* Back to Top & Toast */
+.back-top {
+  position: fixed;
+  right: 20px;
+  bottom: 24px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+  padding: 10px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.1);
+  cursor: pointer;
+  z-index: 7;
+}
+.toast {
+  position: fixed;
+  top: 94px;
+  right: 20px;
+  background: var(--ink);
+  color: #fff;
+  padding: 11px 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+  z-index: 15;
+}

@@ -46,6 +46,7 @@
         </div>
         <div class="actions">
           <button id="clearFaceFilterBtn" class="accent-outline hidden" type="button">Show all photos</button>
+          <button id="favFilterBtn" class="secondary" type="button">♡ Favorites (<span id="favCount">0</span>)</button>
           <button id="refreshBtn" class="secondary" type="button" title="Check Google Drive for new photos">↻ Refresh</button>
           <button id="selectBtn" class="secondary" type="button">Select all</button>
           <button id="downloadBtn" class="primary" type="button" disabled>
@@ -115,6 +116,19 @@
       <p id="faceStatus" class="face-status" aria-live="polite"></p>
     </div>
   </div>
+
+  <!-- Floating Bottom Action Bar (appears when photos are selected) -->
+  <div id="floatingBar" class="floating-bar hidden" aria-live="polite">
+    <span id="floatingCount">0 photos selected</span>
+    <div class="floating-actions">
+      <button id="floatingClearBtn" class="secondary" type="button">Clear</button>
+      <button id="floatingDownloadBtn" class="primary" type="button">↓ Download Selected</button>
+    </div>
+  </div>
+
+  <!-- Back to Top & Toast -->
+  <button id="backTopBtn" class="back-top hidden" type="button" aria-label="Back to top">↑ Top</button>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <script src="config.js"></script>
   <script src="app.js"></script>

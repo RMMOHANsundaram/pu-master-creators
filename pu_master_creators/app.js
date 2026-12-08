@@ -8,6 +8,13 @@ const selectBtn = document.getElementById("selectBtn");
 const refreshBtn = document.getElementById("refreshBtn");
 const searchInput = document.getElementById("searchInput");
 const clearFaceFilterBtn = document.getElementById("clearFaceFilterBtn");
+const favFilterBtn = document.getElementById("favFilterBtn");
+const floatingBar = document.getElementById("floatingBar");
+const floatingCount = document.getElementById("floatingCount");
+const floatingClearBtn = document.getElementById("floatingClearBtn");
+const floatingDownloadBtn = document.getElementById("floatingDownloadBtn");
+const backTopBtn = document.getElementById("backTopBtn");
+const toastEl = document.getElementById("toast");
 
 // Lightbox elements
 const lightbox = document.getElementById("lightbox");
@@ -37,10 +44,38 @@ document.getElementById("eventName").textContent = cfg.eventName || "Event Galle
 let allPhotos = [];       // Full list from backend or config
 let displayedPhotos = []; // Currently visible (after search or face filter)
 let isFaceFiltered = false;
+let onlyFavorites = false;
 let current = 0;
 let mediaStream = null;
 let activeEventId = "";
 let activeApiBase = "http://localhost:8000";
+let toastTimer = null;
+
+function showToast(msg) {
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 2800);
+}
+
+function getFavKey() {
+  return `mc_favs_${activeEventId || "default"}`;
+}
+
+function loadFavs() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(getFavKey()) || "[]"));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveFavs(set) {
+  localStorage.setItem(getFavKey(), JSON.stringify([...set]));
+  const fc = document.getElementById("favCount");
+  if (fc) fc.textContent = set.size;
+}
 
 function chosen() {
   return [...gallery.querySelectorAll("input:checked")].map((x) => ({
@@ -56,6 +91,13 @@ function updateSelectionUI() {
   downloadBtn.disabled = !n;
   selectBtn.textContent =
     displayedPhotos.length && n === displayedPhotos.length ? "Clear selection" : "Select all";
+
+  if (floatingBar) {
+    floatingBar.classList.toggle("hidden", n === 0);
+    if (floatingCount) {
+      floatingCount.textContent = `${n} ${n === 1 ? "photo" : "photos"} selected`;
+    }
+  }
 }
 
 function showSkeletons(n = 6) {
@@ -69,8 +111,14 @@ function showSkeletons(n = 6) {
 
 function applyFilters() {
   const q = (searchInput.value || "").trim().toLowerCase();
-  const base = displayedPhotos;
-  const filtered = q ? base.filter((p) => (p.name || "").toLowerCase().includes(q)) : base;
+  const favs = loadFavs();
+  let filtered = displayedPhotos;
+  if (onlyFavorites) {
+    filtered = filtered.filter((p) => favs.has(p.id || p.name));
+  }
+  if (q) {
+    filtered = filtered.filter((p) => (p.name || "").toLowerCase().includes(q));
+  }
   renderGrid(filtered);
 }
 
@@ -115,6 +163,29 @@ function renderGrid(list) {
     check.addEventListener("click", (e) => e.stopPropagation());
     check.addEventListener("change", updateSelectionUI);
 
+    const favs = loadFavs();
+    const photoKey = photo.id || photo.name;
+    const favBtn = document.createElement("button");
+    favBtn.type = "button";
+    favBtn.className = "fav-btn" + (favs.has(photoKey) ? " active" : "");
+    favBtn.textContent = favs.has(photoKey) ? "♥" : "♡";
+    favBtn.setAttribute("aria-label", "Favorite photo");
+    favBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const currentFavs = loadFavs();
+      if (currentFavs.has(photoKey)) {
+        currentFavs.delete(photoKey);
+        favBtn.classList.remove("active");
+        favBtn.textContent = "♡";
+      } else {
+        currentFavs.add(photoKey);
+        favBtn.classList.add("active");
+        favBtn.textContent = "♥";
+      }
+      saveFavs(currentFavs);
+      if (onlyFavorites) applyFilters();
+    });
+
     const overlay = document.createElement("div");
     overlay.className = "photo-overlay";
     const nameSpan = document.createElement("span");
@@ -128,7 +199,7 @@ function renderGrid(list) {
     dlLink.addEventListener("click", (e) => e.stopPropagation());
     overlay.append(nameSpan, dlLink);
 
-    item.append(img, check, overlay);
+    item.append(img, check, favBtn, overlay);
 
     if (photo.confidence) {
       const badge = document.createElement("span");
@@ -182,6 +253,15 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "ArrowRight") moveLightbox(1);
 });
 
+let touchStartX = 0;
+lightbox.addEventListener("touchstart", (e) => {
+  touchStartX = e.changedTouches[0].screenX;
+}, { passive: true });
+lightbox.addEventListener("touchend", (e) => {
+  const dx = e.changedTouches[0].screenX - touchStartX;
+  if (Math.abs(dx) > 45) moveLightbox(dx < 0 ? 1 : -1);
+}, { passive: true });
+
 selectBtn.onclick = () => {
   const boxes = [...gallery.querySelectorAll("input")];
   const all = boxes.length && boxes.every((x) => x.checked);
@@ -189,11 +269,13 @@ selectBtn.onclick = () => {
   updateSelectionUI();
 };
 
-downloadBtn.onclick = async () => {
+async function downloadSelectedFiles() {
   const files = chosen();
   if (!files.length) return;
   downloadBtn.disabled = true;
   downloadBtn.textContent = "Starting download…";
+  if (floatingDownloadBtn) floatingDownloadBtn.disabled = true;
+  showToast(`Starting download of ${files.length} photo${files.length === 1 ? "" : "s"}…`);
   for (const file of files) {
     const a = document.createElement("a");
     a.href = file.url;
@@ -204,8 +286,33 @@ downloadBtn.onclick = async () => {
     await new Promise((r) => setTimeout(r, 120));
   }
   downloadBtn.innerHTML = 'Download selected <span id="selectedCount">0</span>';
+  if (floatingDownloadBtn) floatingDownloadBtn.disabled = false;
   updateSelectionUI();
-};
+}
+
+downloadBtn.onclick = downloadSelectedFiles;
+if (floatingDownloadBtn) floatingDownloadBtn.onclick = downloadSelectedFiles;
+if (floatingClearBtn) {
+  floatingClearBtn.onclick = () => {
+    gallery.querySelectorAll("input:checked").forEach((x) => (x.checked = false));
+    updateSelectionUI();
+  };
+}
+
+if (favFilterBtn) {
+  favFilterBtn.onclick = () => {
+    onlyFavorites = !onlyFavorites;
+    favFilterBtn.classList.toggle("fav-filter-active", onlyFavorites);
+    applyFilters();
+  };
+}
+
+window.addEventListener("scroll", () => {
+  if (backTopBtn) backTopBtn.classList.toggle("hidden", window.scrollY < 450);
+}, { passive: true });
+if (backTopBtn) {
+  backTopBtn.onclick = () => window.scrollTo({ top: 0, behavior: "smooth" });
+}
 
 searchInput.addEventListener("input", applyFilters);
 
@@ -215,7 +322,10 @@ clearFaceFilterBtn.onclick = () => {
   applyFilters();
 };
 
-refreshBtn.onclick = () => loadGallery(true);
+refreshBtn.onclick = () => {
+  showToast("Checking Google Drive for new photos…");
+  loadGallery(true);
+};
 
 // ── Face Scan Modal Logic ────────────────────────────────────────────────────
 
@@ -396,10 +506,12 @@ async function loadGallery(forceRefresh = false) {
       }
 
       allPhotos = items.map((p) => ({
+        id: p.drive_file_id,
         name: p.name,
         thumbnail: p.thumbnail_url,
         download: p.download_url,
       }));
+      saveFavs(loadFavs());
       isFaceFiltered = false;
       displayedPhotos = allPhotos;
       applyFilters();
