@@ -15,6 +15,60 @@ const floatingClearBtn = document.getElementById("floatingClearBtn");
 const floatingDownloadBtn = document.getElementById("floatingDownloadBtn");
 const backTopBtn = document.getElementById("backTopBtn");
 const toastEl = document.getElementById("toast");
+const multiDlOverlay = document.getElementById("multiDlOverlay");
+const multiDlTitle = document.getElementById("multiDlTitle");
+const multiDlSub = document.getElementById("multiDlSub");
+const multiDlFill = document.getElementById("multiDlFill");
+const multiDlPct = document.getElementById("multiDlPct");
+
+const LENS_SVG = `<svg viewBox="0 0 64 64" width="40" height="40"><circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" stroke-width="2.5" opacity="0.3"/><circle cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="10 6"/><polygon points="32,14 40,24 24,24" fill="currentColor" opacity="0.8"/><polygon points="48,26 42,38 35,25" fill="currentColor" opacity="0.65"/><polygon points="44,44 30,44 37,33" fill="currentColor" opacity="0.8"/><polygon points="20,44 26,32 33,44" fill="currentColor" opacity="0.65"/><polygon points="16,26 29,26 22,37" fill="currentColor" opacity="0.8"/><circle cx="32" cy="32" r="7" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+
+async function streamDownloadWithProgress(url, filename, onProgress) {
+  onProgress(0);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Download failed (${res.status})`);
+  const total = parseInt(res.headers.get("Content-Length") || "0", 10);
+
+  if (!res.body) {
+    const blob = await res.blob();
+    onProgress(100);
+    triggerBlobSave(blob, filename);
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const chunks = [];
+  let received = 0;
+  let fakePct = 5;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    if (total > 0) {
+      onProgress(Math.min(99, Math.round((received / total) * 100)));
+    } else {
+      fakePct = Math.min(95, fakePct + 6);
+      onProgress(fakePct);
+    }
+  }
+
+  onProgress(100);
+  const blob = new Blob(chunks, { type: res.headers.get("Content-Type") || "image/jpeg" });
+  triggerBlobSave(blob, filename);
+}
+
+function triggerBlobSave(blob, filename) {
+  const blobUrl = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = filename || "photo.jpg";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+}
 
 // Lightbox elements
 const lightbox = document.getElementById("lightbox");
@@ -196,11 +250,28 @@ function renderGrid(list) {
     dlLink.href = photo.download;
     dlLink.download = photo.name || "photo.jpg";
     dlLink.textContent = "↓ Save";
-    dlLink.addEventListener("click", (e) => {
+    dlLink.addEventListener("click", async (e) => {
+      e.preventDefault();
       e.stopPropagation();
-      showToast(`Downloading ${photo.name || "photo"}…`);
-      dlLink.textContent = "Saving…";
-      setTimeout(() => (dlLink.textContent = "↓ Save"), 1800);
+      if (item.querySelector(".photo-dl-overlay")) return;
+
+      const dlOverlay = document.createElement("div");
+      dlOverlay.className = "photo-dl-overlay";
+      dlOverlay.innerHTML = `<div class="lens-spinner">${LENS_SVG}</div><div class="photo-dl-pct">0%</div>`;
+      dlOverlay.addEventListener("click", (ev) => ev.stopPropagation());
+      item.append(dlOverlay);
+
+      const pctEl = dlOverlay.querySelector(".photo-dl-pct");
+      try {
+        await streamDownloadWithProgress(photo.download, photo.name || "photo.jpg", (pct) => {
+          pctEl.textContent = `${pct}%`;
+        });
+        pctEl.textContent = "✓ Saved";
+        setTimeout(() => dlOverlay.remove(), 900);
+      } catch (err) {
+        dlOverlay.remove();
+        showToast(err.message || "Download failed");
+      }
     });
     overlay.append(nameSpan, dlLink);
 
@@ -284,21 +355,34 @@ async function downloadSelectedFiles() {
   const files = chosen();
   if (!files.length) return;
   downloadBtn.disabled = true;
-  downloadBtn.textContent = "Starting download…";
   if (floatingDownloadBtn) floatingDownloadBtn.disabled = true;
-  showToast(`Starting download of ${files.length} photo${files.length === 1 ? "" : "s"}…`);
-  for (const file of files) {
-    const a = document.createElement("a");
-    a.href = file.url;
-    a.download = file.name || "photo.jpg";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    await new Promise((r) => setTimeout(r, 120));
+
+  if (multiDlOverlay) {
+    multiDlOverlay.classList.remove("hidden");
+    multiDlTitle.textContent = `Downloading ${files.length} photo${files.length === 1 ? "" : "s"}…`;
+    multiDlFill.style.width = "0%";
+    multiDlPct.textContent = "0%";
   }
-  downloadBtn.innerHTML = 'Download selected <span id="selectedCount">0</span>';
-  if (floatingDownloadBtn) floatingDownloadBtn.disabled = false;
-  updateSelectionUI();
+
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (multiDlSub) multiDlSub.textContent = `Photo ${i + 1} of ${files.length}: ${file.name}`;
+      await streamDownloadWithProgress(file.url, file.name || "photo.jpg", (filePct) => {
+        const overall = Math.round(((i + filePct / 100) / files.length) * 100);
+        if (multiDlFill) multiDlFill.style.width = `${overall}%`;
+        if (multiDlPct) multiDlPct.textContent = `${overall}%`;
+      });
+    }
+    if (multiDlSub) multiDlSub.textContent = "All photos saved!";
+    setTimeout(() => multiDlOverlay && multiDlOverlay.classList.add("hidden"), 700);
+  } catch (err) {
+    if (multiDlOverlay) multiDlOverlay.classList.add("hidden");
+    showToast(err.message || "Download failed");
+  } finally {
+    if (floatingDownloadBtn) floatingDownloadBtn.disabled = false;
+    updateSelectionUI();
+  }
 }
 
 downloadBtn.onclick = downloadSelectedFiles;
