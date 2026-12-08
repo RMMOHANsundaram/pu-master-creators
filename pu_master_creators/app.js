@@ -196,7 +196,12 @@ function renderGrid(list) {
     dlLink.href = photo.download;
     dlLink.download = photo.name || "photo.jpg";
     dlLink.textContent = "↓ Save";
-    dlLink.addEventListener("click", (e) => e.stopPropagation());
+    dlLink.addEventListener("click", (e) => {
+      e.stopPropagation();
+      showToast(`Downloading ${photo.name || "photo"}…`);
+      dlLink.textContent = "Saving…";
+      setTimeout(() => (dlLink.textContent = "↓ Save"), 1800);
+    });
     overlay.append(nameSpan, dlLink);
 
     item.append(img, check, favBtn, overlay);
@@ -242,6 +247,12 @@ function moveLightbox(d) {
 document.getElementById("close").onclick = () => lightbox.classList.remove("open");
 document.getElementById("prev").onclick = () => moveLightbox(-1);
 document.getElementById("next").onclick = () => moveLightbox(1);
+lightboxDownload.onclick = () => {
+  const p = lightboxList[current];
+  showToast(`Downloading ${p ? p.name : "photo"}…`);
+  lightboxDownload.textContent = "Starting download…";
+  setTimeout(() => (lightboxDownload.textContent = "↓ Download Full Quality"), 2000);
+};
 lightbox.onclick = (e) => {
   if (e.target.id === "lightbox") lightbox.classList.remove("open");
 };

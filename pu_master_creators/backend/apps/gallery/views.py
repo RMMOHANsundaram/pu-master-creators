@@ -138,6 +138,8 @@ def photo_download(request, photo_id):
         file_stream, mime_type = client.download_file(photo_id, mime_type=photo.mime_type)
         response = StreamingHttpResponse(streaming_content=file_stream, content_type=mime_type)
         response["Content-Disposition"] = f'attachment; filename="{photo.name}"'
+        response["X-Accel-Buffering"] = "no"
+        response["Cache-Control"] = "private, max-age=3600"
         if photo.file_size:
             response["Content-Length"] = str(photo.file_size)
         return response

@@ -1,39 +1,63 @@
+import datetime
 import io
 import json
 import logging
 from pathlib import Path
 import requests as http_requests
+from requests.adapters import HTTPAdapter
 from django.conf import settings
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
-from googleapiclient.http import MediaIoBaseDownload
 
 logger = logging.getLogger(__name__)
 SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
 
+# Persistent HTTP session for connection pooling / keep-alive to Google APIs
+_HTTP_SESSION = http_requests.Session()
+_HTTP_SESSION.mount("https://", HTTPAdapter(pool_connections=20, pool_maxsize=20))
 
-def _resolve_client_creds(user=None):
+# In-memory credential cache keyed by user_id (or "global") to skip repeated DB + decryption
+_CREDS_CACHE = {}
+
+
+def _resolve_client_creds(user=None, cfg=None):
     """Return (client_id, client_secret) for user if configured, else global .env."""
     if user is not None:
-        from .models import PhotographerDriveConfig
-        cfg = PhotographerDriveConfig.objects.filter(user=user).first()
+        if cfg is None:
+            from .models import PhotographerDriveConfig
+            cfg = PhotographerDriveConfig.objects.filter(user=user).first()
         if cfg and cfg.client_id and cfg.encrypted_client_secret:
             return cfg.client_id, cfg.get_client_secret()
     return settings.GOOGLE_CLIENT_ID, settings.GOOGLE_CLIENT_SECRET
 
 
-def get_credentials(user=None):
-    client_id, client_secret = _resolve_client_creds(user)
+def get_credentials(user=None, force_refresh=False):
+    cache_key = user.id if user is not None else "global"
+    cached = _CREDS_CACHE.get(cache_key)
+    if cached and not force_refresh:
+        if not cached.expired:
+            return cached
+        if cached.refresh_token:
+            cached.refresh(Request(session=_HTTP_SESSION))
+            save_credentials(cached, user=user)
+            return cached
 
-    # 1. Try per-user encrypted token in database first
+    # 1. Try per-user encrypted token in database first (single query)
     if user is not None:
         from .models import PhotographerDriveConfig
         cfg = PhotographerDriveConfig.objects.filter(user=user).first()
         if cfg and cfg.encrypted_token_json:
+            client_id, client_secret = _resolve_client_creds(user=user, cfg=cfg)
             token_data = json.loads(cfg.get_token_json())
+            expiry = None
+            if token_data.get("expiry"):
+                try:
+                    expiry = datetime.datetime.fromisoformat(token_data["expiry"])
+                except ValueError:
+                    expiry = None
             creds = Credentials(
                 token=token_data.get("token"),
                 refresh_token=token_data.get("refresh_token"),
@@ -41,10 +65,12 @@ def get_credentials(user=None):
                 client_id=client_id,
                 client_secret=client_secret,
                 scopes=SCOPES,
+                expiry=expiry,
             )
-            if creds.expired and creds.refresh_token:
-                creds.refresh(Request())
+            if (force_refresh or creds.expired) and creds.refresh_token:
+                creds.refresh(Request(session=_HTTP_SESSION))
                 save_credentials(creds, user=user)
+            _CREDS_CACHE[cache_key] = creds
             return creds
 
     # 2. Fallback to global .google_token.json (for legacy/admin events)
@@ -61,18 +87,22 @@ def get_credentials(user=None):
         client_secret=settings.GOOGLE_CLIENT_SECRET,
         scopes=SCOPES,
     )
-    if creds.expired and creds.refresh_token:
-        creds.refresh(Request())
+    if (force_refresh or creds.expired) and creds.refresh_token:
+        creds.refresh(Request(session=_HTTP_SESSION))
         save_credentials(creds, user=None)
+    _CREDS_CACHE[cache_key] = creds
     return creds
 
 
 def save_credentials(creds, user=None, connected_email=""):
+    cache_key = user.id if user is not None else "global"
+    _CREDS_CACHE[cache_key] = creds
     data = {
         "token": creds.token,
         "refresh_token": creds.refresh_token,
         "token_uri": creds.token_uri,
         "scopes": list(creds.scopes) if creds.scopes else SCOPES,
+        "expiry": creds.expiry.isoformat() if getattr(creds, "expiry", None) else None,
     }
     if user is not None:
         from .models import PhotographerDriveConfig
@@ -169,9 +199,12 @@ class DriveClient:
                 link = link.rsplit("=s", 1)[0] + f"=s{size}"
             auth_headers = {}
             self.creds.apply(auth_headers)
-            return http_requests.get(link, headers=auth_headers, timeout=15)
+            return _HTTP_SESSION.get(link, headers=auth_headers, timeout=15)
 
         resp = _fetch(thumbnail_link)
+        if resp.status_code == 401 and self.creds.refresh_token:
+            self.creds = get_credentials(user=self.user, force_refresh=True)
+            resp = _fetch(thumbnail_link)
         if resp.status_code in (403, 404, 410) and cached_link:
             # Refresh expired thumbnailLink from Drive once
             file_info = self.service.files().get(fileId=file_id, fields="thumbnailLink").execute()
@@ -182,17 +215,26 @@ class DriveClient:
         return resp.content, resp.headers.get("Content-Type", "image/jpeg")
 
     def download_file(self, file_id, mime_type="image/jpeg"):
-        """Stream directly from Google Drive to the client with zero full-file buffering."""
+        """Stream directly from Google Drive using keep-alive session and small initial chunks."""
         url = f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media"
-        auth_headers = {}
-        self.creds.apply(auth_headers)
-        resp = http_requests.get(url, headers=auth_headers, stream=True, timeout=30)
+
+        def _open():
+            auth_headers = {}
+            self.creds.apply(auth_headers)
+            return _HTTP_SESSION.get(url, headers=auth_headers, stream=True, timeout=30)
+
+        resp = _open()
+        if resp.status_code == 401 and self.creds.refresh_token:
+            resp.close()
+            self.creds = get_credentials(user=self.user, force_refresh=True)
+            resp = _open()
+
         resp.raise_for_status()
         content_type = resp.headers.get("Content-Type") or mime_type
 
         def stream():
             try:
-                for chunk in resp.iter_content(chunk_size=65536):
+                for chunk in resp.iter_content(chunk_size=16384):
                     if chunk:
                         yield chunk
             finally:
