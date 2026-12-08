@@ -82,7 +82,7 @@ class EventPhotoListView(generics.ListAPIView):
         photos = DrivePhoto.objects.filter(event=event)
         force_refresh = self.request.query_params.get("refresh") == "1"
         latest_sync = photos.order_by("-synced_at").values_list("synced_at", flat=True).first()
-        is_stale = latest_sync is None or (timezone.now() - latest_sync) > timedelta(seconds=60)
+        is_stale = latest_sync is None or (timezone.now() - latest_sync) > timedelta(minutes=15)
 
         if event.drive_folder_id and (force_refresh or is_stale):
             try:

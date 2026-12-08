@@ -234,7 +234,7 @@ class DriveClient:
 
         def stream():
             try:
-                for chunk in resp.iter_content(chunk_size=16384):
+                for chunk in resp.iter_content(chunk_size=8192):
                     if chunk:
                         yield chunk
             finally:
