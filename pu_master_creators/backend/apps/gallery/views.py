@@ -108,9 +108,9 @@ def photo_thumbnail(request, photo_id):
     try:
         photo = DrivePhoto.objects.select_related("event__owner").get(drive_file_id=photo_id)
         try:
-            size = min(max(int(request.query_params.get("size", 800)), 200), 2000)
+            size = min(max(int(request.query_params.get("size", 480)), 200), 2000)
         except ValueError:
-            size = 800
+            size = 480
         from apps.drive_integration.drive_client import DriveClient
         client = DriveClient(user=photo.event.owner)
         content, mime_type = client.get_thumbnail(photo_id, size=size, cached_link=photo.drive_thumbnail_link)
