@@ -108,7 +108,13 @@ class DriveClient:
     def __init__(self, user=None):
         self.user = user
         self.creds = get_credentials(user=user)
-        self.service = build("drive", "v3", credentials=self.creds)
+        self._service = None
+
+    @property
+    def service(self):
+        if self._service is None:
+            self._service = build("drive", "v3", credentials=self.creds)
+        return self._service
 
     def _get_root_folder_id(self):
         folder_name = settings.GOOGLE_DRIVE_ROOT_FOLDER

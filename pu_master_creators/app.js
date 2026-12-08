@@ -53,7 +53,8 @@ function chosen() {
 
 function updateSelectionUI() {
   const n = chosen().length;
-  selectedCount.textContent = n;
+  const sc = document.getElementById("selectedCount");
+  if (sc) sc.textContent = n;
   downloadBtn.disabled = !n;
   selectBtn.textContent =
     displayedPhotos.length && n === displayedPhotos.length ? "Clear selection" : "Select all";
@@ -186,6 +187,9 @@ selectBtn.onclick = () => {
 
 downloadBtn.onclick = async () => {
   const files = chosen();
+  if (!files.length) return;
+  downloadBtn.disabled = true;
+  downloadBtn.textContent = "Starting download…";
   for (const file of files) {
     const a = document.createElement("a");
     a.href = file.url;
@@ -193,8 +197,10 @@ downloadBtn.onclick = async () => {
     document.body.appendChild(a);
     a.click();
     a.remove();
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 120));
   }
+  downloadBtn.innerHTML = 'Download selected <span id="selectedCount">0</span>';
+  updateSelectionUI();
 };
 
 searchInput.addEventListener("input", applyFilters);

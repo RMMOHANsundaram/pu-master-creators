@@ -289,6 +289,7 @@ async function loadEvents() {
         </div>
         <div class="row-actions">
           <button class="btn btn-accent" data-qr="${ev.id}" type="button">${ev.qr_code_image ? "Regenerate QR" : "Generate QR Scanner"}</button>
+          <button class="btn btn-secondary" data-edit="${ev.id}" data-name="${ev.name.replace(/"/g, "&quot;")}" type="button">✎ Edit Name</button>
           <button class="btn btn-secondary" data-sync="${ev.id}" type="button">↻ Sync Photos</button>
           <a class="btn btn-secondary" href="${FRONTEND_BASE}/?event=${ev.id}" target="_blank">Open Gallery</a>
           <button class="btn btn-danger" data-del="${ev.id}" type="button">Archive</button>
@@ -299,6 +300,9 @@ async function loadEvents() {
 
     eventsList.querySelectorAll("[data-qr]").forEach((btn) => {
       btn.onclick = () => generateQR(btn.dataset.qr);
+    });
+    eventsList.querySelectorAll("[data-edit]").forEach((btn) => {
+      btn.onclick = () => editEventName(btn.dataset.edit, btn.dataset.name);
     });
     eventsList.querySelectorAll("[data-sync]").forEach((btn) => {
       btn.onclick = () => syncEvent(btn.dataset.sync, btn);
@@ -346,6 +350,20 @@ async function syncEvent(eventId, btn) {
   } finally {
     btn.textContent = old;
     btn.disabled = false;
+  }
+}
+
+async function editEventName(eventId, currentName) {
+  const newName = prompt("Enter new event name:", currentName || "");
+  if (!newName || newName.trim() === currentName) return;
+  try {
+    await apiFetch(`/api/events/${eventId}/`, {
+      method: "PATCH",
+      body: JSON.stringify({ name: newName.trim() }),
+    });
+    loadEvents();
+  } catch (err) {
+    alert(err.message);
   }
 }
 
