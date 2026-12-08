@@ -1,7 +1,10 @@
 import logging
+from datetime import timedelta
 from django.http import HttpResponse, StreamingHttpResponse
+from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.decorators import api_view, permission_classes, parser_classes, throttle_classes
+from rest_framework.pagination import PageNumberPagination
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -14,7 +17,13 @@ logger = logging.getLogger(__name__)
 
 
 class GalleryThrottle(AnonRateThrottle):
-    rate = "60/min"
+    rate = "120/min"
+
+
+class GalleryPagination(PageNumberPagination):
+    page_size = 500
+    page_size_query_param = "page_size"
+    max_page_size = 2000
 
 
 def sync_photos_from_drive(event):
@@ -22,28 +31,44 @@ def sync_photos_from_drive(event):
     client = DriveClient(user=event.owner)
     drive_files = client.list_photos_in_folder(event.drive_folder_id)
 
-    synced = 0
+    now = timezone.now()
+    objs = []
+    seen_ids = set()
     for f in drive_files:
+        fid = f["id"]
+        seen_ids.add(fid)
         img_meta = f.get("imageMediaMetadata", {})
-        DrivePhoto.objects.update_or_create(
-            drive_file_id=f["id"],
-            defaults={
-                "event": event,
-                "name": f.get("name", "photo.jpg"),
-                "mime_type": f.get("mimeType", "image/jpeg"),
-                "file_size": int(f["size"]) if f.get("size") else None,
-                "drive_thumbnail_link": f.get("thumbnailLink", ""),
-                "width": img_meta.get("width"),
-                "height": img_meta.get("height"),
-            },
+        objs.append(
+            DrivePhoto(
+                drive_file_id=fid,
+                event=event,
+                name=f.get("name", "photo.jpg"),
+                mime_type=f.get("mimeType", "image/jpeg"),
+                file_size=int(f["size"]) if f.get("size") else None,
+                drive_thumbnail_link=f.get("thumbnailLink", ""),
+                width=img_meta.get("width"),
+                height=img_meta.get("height"),
+                synced_at=now,
+            )
         )
-        synced += 1
 
-    return {"message": f"Synced {synced} photo(s) from Google Drive.", "event": event.name, "photo_count": synced}
+    if objs:
+        DrivePhoto.objects.bulk_create(
+            objs,
+            update_conflicts=True,
+            unique_fields=["drive_file_id"],
+            update_fields=["event", "name", "mime_type", "file_size", "drive_thumbnail_link", "width", "height", "synced_at"],
+        )
+
+    # Remove photos deleted from Drive
+    DrivePhoto.objects.filter(event=event).exclude(drive_file_id__in=seen_ids).delete()
+
+    return {"message": f"Synced {len(objs)} photo(s) from Google Drive.", "event": event.name, "photo_count": len(objs)}
 
 
 class EventPhotoListView(generics.ListAPIView):
     serializer_class = DrivePhotoSerializer
+    pagination_class = GalleryPagination
     throttle_classes = [GalleryThrottle]
     permission_classes = [AllowAny]
 
@@ -54,7 +79,12 @@ class EventPhotoListView(generics.ListAPIView):
         except Event.DoesNotExist:
             return DrivePhoto.objects.none()
 
-        if event.drive_folder_id:
+        photos = DrivePhoto.objects.filter(event=event)
+        force_refresh = self.request.query_params.get("refresh") == "1"
+        latest_sync = photos.order_by("-synced_at").values_list("synced_at", flat=True).first()
+        is_stale = latest_sync is None or (timezone.now() - latest_sync) > timedelta(seconds=60)
+
+        if event.drive_folder_id and (force_refresh or is_stale):
             try:
                 sync_photos_from_drive(event)
             except Exception as e:
@@ -79,10 +109,12 @@ def photo_thumbnail(request, photo_id):
         photo = DrivePhoto.objects.select_related("event__owner").get(drive_file_id=photo_id)
         from apps.drive_integration.drive_client import DriveClient
         client = DriveClient(user=photo.event.owner)
-        content, mime_type = client.get_thumbnail(photo_id)
+        content, mime_type = client.get_thumbnail(photo_id, cached_link=photo.drive_thumbnail_link)
         if not content:
             return HttpResponse(status=404)
-        return HttpResponse(content, content_type=mime_type)
+        resp = HttpResponse(content, content_type=mime_type)
+        resp["Cache-Control"] = "public, max-age=3600"
+        return resp
     except DrivePhoto.DoesNotExist:
         return HttpResponse(status=404)
     except FileNotFoundError as e:

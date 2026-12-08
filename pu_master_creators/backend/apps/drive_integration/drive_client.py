@@ -133,31 +133,51 @@ class DriveClient:
         ).execute()
         return result.get("files", [])
 
-    def list_photos_in_folder(self, folder_id, page_token=None, page_size=100):
+    def list_photos_in_folder(self, folder_id, page_token=None, page_size=1000):
         mime_types = ["image/jpeg", "image/png", "image/webp", "image/tiff", "image/heic", "image/heif"]
         mime_filter = " or ".join(f"mimeType='{m}'" for m in mime_types)
         query = f"'{folder_id}' in parents and ({mime_filter}) and trashed=false"
         fields = "nextPageToken, files(id, name, mimeType, size, thumbnailLink, imageMediaMetadata(width, height), createdTime)"
-        kwargs = {"q": query, "fields": fields, "pageSize": page_size, "orderBy": "createdTime"}
-        if page_token:
-            kwargs["pageToken"] = page_token
-        return self.service.files().list(**kwargs).execute().get("files", [])
+        all_files = []
+        token = page_token
+        while True:
+            kwargs = {"q": query, "fields": fields, "pageSize": page_size, "orderBy": "createdTime"}
+            if token:
+                kwargs["pageToken"] = token
+            result = self.service.files().list(**kwargs).execute()
+            all_files.extend(result.get("files", []))
+            token = result.get("nextPageToken")
+            if not token:
+                break
+        return all_files
 
     def get_file_info(self, file_id):
         return self.service.files().get(
             fileId=file_id, fields="id, name, mimeType, size, thumbnailLink, imageMediaMetadata"
         ).execute()
 
-    def get_thumbnail(self, file_id, size=400):
-        file_info = self.service.files().get(fileId=file_id, fields="thumbnailLink").execute()
-        thumbnail_link = file_info.get("thumbnailLink", "")
+    def get_thumbnail(self, file_id, size=400, cached_link=""):
+        thumbnail_link = cached_link
+        if not thumbnail_link:
+            file_info = self.service.files().get(fileId=file_id, fields="thumbnailLink").execute()
+            thumbnail_link = file_info.get("thumbnailLink", "")
         if not thumbnail_link:
             return b"", "image/jpeg"
-        if "=s" in thumbnail_link:
-            thumbnail_link = thumbnail_link.rsplit("=s", 1)[0] + f"=s{size}"
-        auth_headers = {}
-        self.creds.apply(auth_headers)
-        resp = http_requests.get(thumbnail_link, headers=auth_headers, timeout=15)
+
+        def _fetch(link):
+            if "=s" in link:
+                link = link.rsplit("=s", 1)[0] + f"=s{size}"
+            auth_headers = {}
+            self.creds.apply(auth_headers)
+            return http_requests.get(link, headers=auth_headers, timeout=15)
+
+        resp = _fetch(thumbnail_link)
+        if resp.status_code in (403, 404, 410) and cached_link:
+            # Refresh expired thumbnailLink from Drive once
+            file_info = self.service.files().get(fileId=file_id, fields="thumbnailLink").execute()
+            fresh_link = file_info.get("thumbnailLink", "")
+            if fresh_link:
+                resp = _fetch(fresh_link)
         resp.raise_for_status()
         return resp.content, resp.headers.get("Content-Type", "image/jpeg")
 

@@ -77,7 +77,13 @@ function applyFilters() {
 function renderGrid(list) {
   gallery.innerHTML = "";
   const label = isFaceFiltered ? "matching photo" : "photo";
-  countEl.textContent = `${list.length} ${list.length === 1 ? label : label + "s"}`;
+  countEl.textContent = isFaceFiltered
+    ? `Showing ${list.length} ${list.length === 1 ? label : label + "s"} (out of ${allPhotos.length} total)`
+    : `Total photos: ${list.length}`;
+  const heroPill = document.getElementById("heroPhotoCount");
+  if (heroPill) {
+    heroPill.textContent = allPhotos.length ? `${allPhotos.length} PHOTOS` : "PHOTO GALLERY";
+  }
   galleryTitle.textContent = isFaceFiltered ? "Your matched photos" : "Event gallery";
   clearFaceFilterBtn.classList.toggle("hidden", !isFaceFiltered);
 
@@ -209,7 +215,7 @@ clearFaceFilterBtn.onclick = () => {
   applyFilters();
 };
 
-refreshBtn.onclick = () => loadGallery();
+refreshBtn.onclick = () => loadGallery(true);
 
 // ── Face Scan Modal Logic ────────────────────────────────────────────────────
 
@@ -362,7 +368,7 @@ uploadSearchBtn.onclick = () => {
 
 // ── Initial Gallery Loader ───────────────────────────────────────────────────
 
-async function loadGallery() {
+async function loadGallery(forceRefresh = false) {
   const params = new URLSearchParams(window.location.search);
   activeEventId = params.get("event") || cfg.eventId || "";
   activeApiBase = (cfg.apiBase || "http://localhost:8000").replace(/\/$/, "");
@@ -377,10 +383,18 @@ async function loadGallery() {
           if (ev && ev.name) document.getElementById("eventName").textContent = ev.name;
         })
         .catch(() => {});
-      const res = await fetch(`${activeApiBase}/api/events/${activeEventId}/photos/`);
-      if (!res.ok) throw new Error(`Server returned ${res.status}`);
-      const data = await res.json();
-      const items = data.results || data || [];
+
+      const items = [];
+      let nextUrl = `${activeApiBase}/api/events/${activeEventId}/photos/?page_size=500${forceRefresh ? "&refresh=1" : ""}`;
+      while (nextUrl) {
+        const res = await fetch(nextUrl);
+        if (!res.ok) throw new Error(`Server returned ${res.status}`);
+        const data = await res.json();
+        const pageItems = data.results || data || [];
+        items.push(...pageItems);
+        nextUrl = data.next || null;
+      }
+
       allPhotos = items.map((p) => ({
         name: p.name,
         thumbnail: p.thumbnail_url,
